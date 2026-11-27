@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: MedTrace FastAPI, DynamoDB, S3 and static hosting infrastructure
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: medtrace
+
+Resources:
+  RegulatoryDatasetBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-datasets-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  ApplicationTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-records'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-api'
+      Runtime: python3.12
+      Handler: backend.app.main.handler
+      CodeUri: ..
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          MEDTRACE_ENV: aws
+          DYNAMODB_TABLE: !Ref ApplicationTable
+          DATASET_BUCKET: !Ref RegulatoryDatasetBucket
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ApplicationTable
+        - S3ReadPolicy:
+            BucketName: !Ref RegulatoryDatasetBucket
+      Events:
+        ApiProxy:
+          Type: Api
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        ApiRoot:
+          Type: Api
+          Properties:
+            Path: /
+            Method: ANY
+
+Outputs:
+  ApiUrl:
+    Description: Public API Gateway base URL
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod'
+  DatasetBucket:
+    Description: Regulatory dataset bucket
+    Value: !Ref RegulatoryDatasetBucket

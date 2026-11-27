@@ -1,0 +1,10 @@
+fastapi==0.165.0
+uvicorn==0.54.0
+mangum==0.22.0
+networkx==3.7
+rapidfuzz==3.14.6
+pandas==3.1.1
+scikit-learn==1.9.1
+httpx==0.29.0
+python-multipart==0.0.34
+boto3==1.42.4

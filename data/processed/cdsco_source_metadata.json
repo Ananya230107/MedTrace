@@ -1,0 +1,13 @@
+[
+  {
+    "id": "cdsco-opencms",
+    "name": "CDSCO Open CMS",
+    "url": "https://cdsco.gov.in/opencms/opencms/en/",
+    "category": "official_source_index",
+    "access_method": "public HTTPS",
+    "retrieved_at": "2026-11-27T16:57:09.964567+00:00",
+    "http_status": 200,
+    "content_type": "text/html;charset=UTF-8",
+    "access_status": "reachable"
+  }
+]
