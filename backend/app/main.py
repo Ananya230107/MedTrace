@@ -31,16 +31,6 @@ app.add_middleware(
 corporate_graph = CorporateGraph(COMPANIES)
 store = RecordStore()
 cabinet: list[dict[str, Any]] = store.cabinet()
-petitions: list[dict[str, Any]] = [
-    {
-        "id": "petition-d650842",
-        "batch_id": "batch-D650842",
-        "title": "Independent verification for D650842",
-        "description": "Synthetic demo petition: request independent testing for a batch.",
-        "signatures": 184,
-        "status": "Demo",
-    }
-]
 complaints: list[dict[str, Any]] = [
     {"id": "complaint-1", "batch_id": "batch-D650842", "text": "Tablet packaging seal looked damaged", "source": "synthetic"},
     {"id": "complaint-2", "batch_id": "batch-D650842", "text": "Blister foil was broken when opened", "source": "synthetic"},
@@ -68,37 +58,8 @@ def alerts():
     return {"real": REAL_ALERTS, "synthetic": SYNTHETIC_ALERTS}
 
 
-@app.get("/api/petitions")
-def get_petitions():
-    persisted = store.petitions()
-    return persisted or petitions
-
-
-@app.post("/api/petitions")
-def create_petition(payload: dict[str, Any]):
-    petition = {
-        "id": f"petition-{len(petitions) + 1}",
-        "batch_id": payload.get("batch_id"),
-        "title": payload.get("title", "Batch testing petition"),
-        "description": payload.get("description", ""),
-        "signatures": 1,
-        "status": "Open",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    petitions.append(petition)
-    return store.add_petition(petition)
-
-
-@app.post("/api/petitions/{petition_id}/sign")
-def sign_petition(petition_id: str):
-    petition = store.sign_petition(petition_id)
-    if petition:
-        return petition
-    for item in petitions:
-        if item["id"] == petition_id:
-            item["signatures"] += 1
-            return item
-    raise HTTPException(status_code=404, detail="Petition not found")
+from .api.petitions import router as petitions_router
+app.include_router(petitions_router)
 
 
 @app.post("/api/complaints")
