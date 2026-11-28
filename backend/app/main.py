@@ -49,9 +49,8 @@ from .api.companies import router as companies_router
 app.include_router(companies_router)
 
 
-@app.get("/api/alerts")
-def alerts():
-    return {"real": REAL_ALERTS, "synthetic": SYNTHETIC_ALERTS}
+from .api.alerts import router as alerts_router
+app.include_router(alerts_router)
 
 
 from .api.complaints import router as complaints_router
