@@ -29,12 +29,8 @@ app.add_middleware(
 )
 
 corporate_graph = CorporateGraph(COMPANIES)
-store = RecordStore()
+from .shared import store
 cabinet: list[dict[str, Any]] = store.cabinet()
-complaints: list[dict[str, Any]] = [
-    {"id": "complaint-1", "batch_id": "batch-D650842", "text": "Tablet packaging seal looked damaged", "source": "synthetic"},
-    {"id": "complaint-2", "batch_id": "batch-D650842", "text": "Blister foil was broken when opened", "source": "synthetic"},
-]
 
 
 from .api.health import router as health_router
@@ -58,43 +54,14 @@ def alerts():
     return {"real": REAL_ALERTS, "synthetic": SYNTHETIC_ALERTS}
 
 
+from .api.complaints import router as complaints_router
+app.include_router(complaints_router)
+
 from .api.petitions import router as petitions_router
 app.include_router(petitions_router)
 
 
-@app.post("/api/complaints")
-def submit_complaint(payload: dict[str, Any]):
-    text = str(payload.get("text", "")).strip()
-    if not text:
-        raise HTTPException(status_code=422, detail="Complaint text is required")
-    complaint = {
-        "id": f"complaint-{len(complaints) + 1}",
-        "batch_id": payload.get("batch_id"),
-        "text": text,
-        "source": "user",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    complaints.append(complaint)
-    return store.add_complaint(complaint)
 
-
-@app.get("/api/complaints/clusters")
-def complaint_clusters():
-    all_complaints = store.complaints() or complaints
-    clusters = []
-    batch_ids = sorted(set(item["batch_id"] for item in all_complaints if item["batch_id"]))
-    for batch_id in batch_ids:
-        cluster_items = [item for item in all_complaints if item["batch_id"] == batch_id]
-        texts = [item["text"] for item in cluster_items]
-        if len(texts) > 1:
-            matrix = TfidfVectorizer(stop_words="english").fit_transform(texts)
-            similarity = cosine_similarity(matrix)
-            related = sum(1 for row in similarity if any(value >= 0.35 for value in row))
-            theme = "Textually similar complaint cluster" if related >= 2 else "Independent batch observations"
-        else:
-            theme = "Single complaint; not yet clustered"
-        clusters.append({"batch_id": batch_id, "count": len(cluster_items), "theme": theme, "items": cluster_items})
-    return {"clusters": clusters, "note": "User complaints are not confirmed laboratory findings."}
 
 
 @app.get("/api/testing/priorities")

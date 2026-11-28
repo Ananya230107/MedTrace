@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
 from typing import Any
 
-from ..store import RecordStore
+from ..shared import store  # noqa: F401
 from ..seed import petitions  # noqa: F401
 
 router = APIRouter()
@@ -11,13 +11,16 @@ router = APIRouter()
 
 @router.get("/api/petitions")
 def get_petitions():
-    store = RecordStore()
+    # Use the shared store instance imported above
+    # Use shared store instance
     persisted = store.petitions()
     return persisted or petitions
 
 @router.post("/api/petitions")
 def create_petition(payload: dict[str, Any]):
-    store = RecordStore()
+    # use shared store instance
+    # store is imported from ..shared
+
     petition = {
         "id": f"petition-{len(petitions) + 1}",
         "batch_id": payload.get("batch_id"),
@@ -32,7 +35,9 @@ def create_petition(payload: dict[str, Any]):
 
 @router.post("/api/petitions/{petition_id}/sign")
 def sign_petition(petition_id: str):
-    store = RecordStore()
+    # use shared store instance
+    # store is imported from ..shared
+
     petition = store.sign_petition(petition_id)
     if petition:
         return petition
