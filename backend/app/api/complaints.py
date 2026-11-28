@@ -15,8 +15,26 @@ def submit_complaint(payload: dict[str, Any]):
     text = str(payload.get("text", "")).strip()
     if not text:
         raise HTTPException(status_code=422, detail="Complaint text is required")
+    # Generate a unique complaint ID by examining both seed data and persisted records.
+    def _next_complaint_id() -> str:
+        # Collect IDs from the in‑memory seed list and the persistent store.
+        existing_ids = {c["id"] for c in complaints}
+        existing_ids.update(r["id"] for r in store.complaints())
+        max_num = 0
+        for cid in existing_ids:
+            try:
+                # Expect format "complaint-<num>"
+                num = int(cid.split("-")[-1])
+                if num > max_num:
+                    max_num = num
+            except Exception:
+                # Skip malformed IDs
+                continue
+        return f"complaint-{max_num + 1}"
+
+    next_id = _next_complaint_id()
     complaint = {
-        "id": f"complaint-{len(complaints) + 1}",
+        "id": next_id,
         "batch_id": payload.get("batch_id"),
         "text": text,
         "source": "user",
