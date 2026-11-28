@@ -72,4 +72,4 @@ app.include_router(local_auth_router)
 from .local_auth import admin_router
 app.include_router(admin_router)
 
-handler = Mangum(app)
+handler = Mangum(app, api_gateway_base_path="/default")

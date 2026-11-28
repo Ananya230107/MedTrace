@@ -1,32 +1,27 @@
-from typing import Any
+"""Testing API router.
+
+Provides two endpoints used by the UI for testing optimisation:
+- GET /api/testing/priorities
+- POST /api/testing/optimise
+"""
 
 from fastapi import APIRouter
+from typing import Any
 
-
-router = APIRouter(tags=["testing allocation"])
+router = APIRouter()
 
 
 @router.get("/api/testing/priorities")
-def testing_priorities():
+def testing_priorities() -> list[dict[str, Any]]:
     return [
-        {
-            "batch_id": "batch-D650842",
-            "priority": 0.82,
-            "evidence": "Independent complaint cluster; synthetic evaluation data",
-            "cost": 3,
-        },
-        {
-            "batch_id": "batch-CRX2501",
-            "priority": 0.31,
-            "evidence": "Low complaint density",
-            "cost": 2,
-        },
+        {"batch_id": "batch-D650842", "priority": 0.82, "evidence": "Independent complaint cluster; synthetic evaluation data", "cost": 3},
+        {"batch_id": "batch-CRX2501", "priority": 0.31, "evidence": "Low complaint density", "cost": 2},
     ]
 
 
 @router.post("/api/testing/optimise")
-def optimize_testing(payload: dict[str, Any]):
-    budget = max(0, int(payload.get("budget", 5)))
+def optimize_testing(payload: dict[str, Any]) -> dict[str, Any]:
+    budget = payload.get("budget", 5)
     candidates = [
         {"id": "batch-D650842", "score": 0.82, "cost": 3, "cluster": "packaging"},
         {"id": "batch-CRX2501", "score": 0.31, "cost": 2, "cluster": "unreported"},
@@ -40,9 +35,4 @@ def optimize_testing(payload: dict[str, Any]):
             selected.append(candidate)
             remaining -= candidate["cost"]
             used_clusters.add(candidate["cluster"])
-    return {
-        "budget": budget,
-        "selected": selected,
-        "method": "diversified greedy constrained optimisation",
-        "evaluation_label": "Synthetic/demo until real outcomes are available",
-    }
+    return {"budget": budget, "selected": selected, "method": "diversified greedy constrained optimisation", "evaluation_label": "Synthetic/demo until real outcomes are available"}
