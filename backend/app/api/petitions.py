@@ -21,8 +21,23 @@ def create_petition(payload: dict[str, Any]):
     # use shared store instance
     # store is imported from ..shared
 
+    # Generate a unique petition ID by examining both seed data and persisted records.
+    def _next_petition_id() -> str:
+        # Gather IDs from the seed list and persisted store.
+        existing_ids = {p["id"] for p in petitions}
+        existing_ids.update(r["id"] for r in store.petitions())
+        max_num = 0
+        for pid in existing_ids:
+            try:
+                num = int(pid.split("-")[-1])
+                if num > max_num:
+                    max_num = num
+            except Exception:
+                continue
+        return f"petition-{max_num + 1}"
+
     petition = {
-        "id": f"petition-{len(petitions) + 1}",
+        "id": _next_petition_id(),
         "batch_id": payload.get("batch_id"),
         "title": payload.get("title", "Batch testing petition"),
         "description": payload.get("description", ""),
