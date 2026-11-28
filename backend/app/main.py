@@ -47,21 +47,8 @@ complaints: list[dict[str, Any]] = [
 ]
 
 
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "service": "medtrace-api", "data_mode": "mixed"}
-
-
-@app.get("/api/stats")
-def stats():
-    return {
-        "medicines": len(MEDICINES),
-        "batches": len(BATCHES),
-        "companies": len(COMPANIES),
-        "official_alert_records": len(REAL_ALERTS),
-        "synthetic_alert_records": len(SYNTHETIC_ALERTS),
-        "graph_nodes": corporate_graph.graph.number_of_nodes(),
-    }
+from .api.health import router as health_router
+app.include_router(health_router)
 
 
 @app.get("/api/medicines/search")
