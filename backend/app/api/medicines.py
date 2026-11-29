@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from typing import Any
 from ..data import MEDICINES, BATCHES, REAL_ALERTS, SYNTHETIC_ALERTS
 
@@ -30,3 +30,18 @@ def verify_medicine(payload: dict[str, Any]):
         }
         return {"match": True, "verified": False, "result": result, "warning": "A QR code or database match does not independently establish authenticity."}
     return {"match": False, "verified": False, "warning": "No matching record found. Absence of an alert does not establish safety."}
+
+
+# New endpoint: Get batches for a specific medicine
+@router.get("/api/medicines/{medicine_id}/batches")
+def get_medicine_batches(medicine_id: str):
+    """Return list of batch records for the given medicine ID.
+    Returns 404 if the medicine does not exist.
+    """
+    # Verify the medicine exists
+    medicine = next((m for m in MEDICINES if m["id"] == medicine_id), None)
+    if not medicine:
+        raise HTTPException(status_code=404, detail="Medicine not found")
+    # Return all batches matching this medicine_id
+    matching_batches = [b for b in BATCHES if b.get("medicine_id") == medicine_id]
+    return matching_batches

@@ -45,6 +45,7 @@ function App() {
   const [stats, setStats] = useState<Record<string, number>>({})
   const [alerts, setAlerts] = useState<any[]>([])
   const [medicines, setMedicines] = useState<any[]>([])
+  const [selectedMedicine, setSelectedMedicine] = useState<any>(null)
   const [companies, setCompanies] = useState<any[]>([])
   const [nodes, setNodes] = useState<Node[]>([])
   const [edges, setEdges] = useState<Edge[]>([])
@@ -175,9 +176,9 @@ function App() {
           </div>
         </header>
         <div className="content">
-          {page === 'Overview' && <Overview stats={stats} alerts={alerts} medicines={medicines} setPage={setPage} setScanOpen={setScanOpen} openCompany={openCompany}/>}
+          {page === 'Overview' && <Overview stats={stats} alerts={alerts} medicines={medicines} setPage={setPage} setScanOpen={setScanOpen} openCompany={openCompany} selectMedicine={(item: any) => { setSelectedMedicine(item); setPage('Medicine passport') }} />}
           {page === 'Scan medicine' && <MedicinePassport/>}
-          {page === 'Medicine passport' && <MedicinePassport/>}
+          {page === 'Medicine passport' && <MedicinePassport medicine={selectedMedicine}/>}
           {page === 'Corporate explorer' && <CorporateExplorer query={query} setQuery={setQuery} nodes={nodes} edges={edges} selectedCompany={selectedCompany} companies={companies} openCompany={openCompany}/>}
           {page === 'Citizen portal' && <RoleGate requiredRole="citizen" localUser={localUser}><Community setPage={setPage}/></RoleGate>}
           {page === 'Cabinet' && <Cabinet/>}
@@ -193,6 +194,7 @@ function App() {
   )
 }
 
+<<<<<<< HEAD
 function LocalLogin({onAuthenticated}: any) {
   const [accounts,setAccounts] = useState<any[]>([])
   const [username,setUsername] = useState('')
@@ -253,6 +255,9 @@ function RoleGate({requiredRole,localUser,children}: any) {
 }
 
 function Overview({stats, alerts, medicines, setPage, setScanOpen, openCompany}: any) {
+=======
+function Overview({stats, alerts, medicines, setPage, setScanOpen, openCompany, selectMedicine}: any) {
+>>>>>>> 7e03283 (Add dynamic medicine passport batch lookup)
   return (
     <>
       <div className="page-heading"><div><h1>Good morning</h1><p>Track medicines, regulatory signals and corporate lineage.</p></div><span className="status-pill">Systems operational</span></div>
@@ -268,7 +273,7 @@ function Overview({stats, alerts, medicines, setPage, setScanOpen, openCompany}:
             <div className="search-row"><input className="search-input" placeholder="Search medicine or formulation"/><button className="primary-button" onClick={() => setPage('Medicine passport')}>Search</button></div>
             <div style={{marginTop:14}}>
               {medicines.slice(0,4).map((item:any) => (
-                <button key={item.id} onClick={() => setPage('Medicine passport')} style={{width:'100%',border:0,borderBottom:'1px solid #edf0ed',background:'white',padding:'11px 2px',display:'flex',justifyContent:'space-between',alignItems:'center',textAlign:'left'}}>
+                <button key={item.id} onClick={() => selectMedicine(item)} style={{width:'100%',border:0,borderBottom:'1px solid #edf0ed',background:'white',padding:'11px 2px',display:'flex',justifyContent:'space-between',alignItems:'center',textAlign:'left'}}>
                   <span><strong style={{fontSize:13}}>{item.name}</strong><br/><small style={{color:'#87918e'}}>{item.formulation}</small></span><ChevronRight size={15} color="#9aa49f"/>
                 </button>
               ))}
@@ -309,27 +314,174 @@ function Overview({stats, alerts, medicines, setPage, setScanOpen, openCompany}:
   )
 }
 
-function MedicinePassport() {
-  return (
-    <>
-      <div className="page-heading"><div><h1>Medicine passport</h1><p>D650842 · Batch-level regulatory view</p></div><button className="secondary-button">Save to cabinet</button></div>
-      <div className="passport-grid">
+
+function MedicinePassport({ medicine }: any) {
+  const [batch, setBatch] = useState<any>(null)
+  const [alerts, setAlerts] = useState<any[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadPassport() {
+      setBatch(null)
+      setAlerts([])
+      setError('')
+
+      if (!medicine?.id) {
+        setLoading(false)
+        return
+      }
+
+      setLoading(true)
+
+      try {
+        const response = await fetch(
+          `${API}/api/medicines/${encodeURIComponent(medicine.id)}/batches`
+        )
+
+        if (!response.ok) {
+          throw new Error('Could not load batch records.')
+        }
+
+        const batches = await response.json()
+
+        if (!Array.isArray(batches)) {
+          throw new Error('Unexpected batch response.')
+        }
+
+        if (batches.length === 0) {
+          if (!cancelled) setBatch(null)
+          return
+        }
+
+        const detailResponse = await fetch(
+          `${API}/api/batches/${encodeURIComponent(batches[0].id)}`
+        )
+
+        if (!detailResponse.ok) {
+          throw new Error('Could not load batch details.')
+        }
+
+        const detail = await detailResponse.json()
+
+        if (!cancelled) {
+          setBatch(detail.batch)
+          setAlerts(Array.isArray(detail.alerts) ? detail.alerts : [])
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Something went wrong.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    loadPassport()
+
+    return () => {
+      cancelled = true
+    }
+  }, [medicine?.id])
+
+  if (!medicine) {
+    return (
+      <section className="card">
+        <div className="card-body">
+          <h2>No medicine selected</h2>
+          <p>Return to Overview and select a medicine to view its passport.</p>
+        </div>
+      </section>
+    )
+  }
+
+  if (loading) {
+    return <section className="card"><div className="card-body">Loading medicine records...</div></section>
+  }
+
+  if (error) {
+    return <section className="card"><div className="card-body"><h2>Unable to load passport</h2><p>{error}</p></div></section>
+  }
+
+  if (!batch) {
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <h1>Medicine passport</h1>
+            <p>{medicine.name}</p>
+          </div>
+          <span className="status-pill">No batch record linked</span>
+        </div>
         <section className="card">
-          <div className="card-header"><h2>Dolo-650</h2><span className="status-pill">Demo batch</span></div>
           <div className="card-body">
-            <div className="grid-2" style={{gridTemplateColumns:'repeat(2,1fr)',gap:18}}>
-              <div><div className="label">Formulation</div><div className="value">Paracetamol 650 mg</div></div>
-              <div><div className="label">Batch number</div><div className="value">D650842</div></div>
-              <div><div className="label">Manufacturer</div><div className="value">Micro Labs Limited</div></div>
-              <div><div className="label">Manufacturing location</div><div className="value">Verna, Goa</div></div>
+            <h2>{medicine.name}</h2>
+            <p>{medicine.formulation}</p>
+            <p>Manufacturer: {medicine.manufacturer}</p>
+            <div className="notice" style={{ marginTop: 16 }}>
+              MedTrace currently has no batch record linked to this medicine.
+              This does not establish whether the medicine is safe or unsafe.
             </div>
-            <div style={{marginTop:22}}><div className="label">Official findings</div><div className="notice">No real CDSCO batch record is linked in this demo. One synthetic alert is displayed only for workflow testing.</div></div>
           </div>
         </section>
+      </>
+    )
+  }
+
+  const badgeText =
+    batch.source === 'synthetic'
+      ? 'Demo / Synthetic'
+      : 'Verification status unknown'
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>Medicine passport</h1>
+          <p>{batch.batch_number} · Batch-level regulatory view</p>
+        </div>
+        <span className="status-pill">{badgeText}</span>
+      </div>
+
+      <div className="passport-grid">
         <section className="card">
-          <div className="card-header"><h2>Evidence</h2><FileCheck2 size={15} color="#87918e"/></div>
+          <div className="card-header">
+            <h2>{medicine.name}</h2>
+            <span className="status-pill">{badgeText}</span>
+          </div>
           <div className="card-body">
+<<<<<<< HEAD
 {alerts.length === 0 ? (
+=======
+            <div className="grid-2" style={{ gridTemplateColumns: 'repeat(2,1fr)', gap: 18 }}>
+              <div><div className="label">Formulation</div><div className="value">{medicine.formulation}</div></div>
+              <div><div className="label">Batch number</div><div className="value">{batch.batch_number}</div></div>
+              <div><div className="label">Manufacturer</div><div className="value">{batch.manufacturer}</div></div>
+              <div><div className="label">Manufacturing location</div><div className="value">{batch.manufacturing_address || 'Not available'}</div></div>
+              <div><div className="label">Manufacturing date</div><div className="value">{batch.mfg_date || 'Not available'}</div></div>
+              <div><div className="label">Expiry</div><div className="value">{batch.expiry || 'Not available'}</div></div>
+            </div>
+            <div style={{ marginTop: 22 }}>
+              <div className="label">Regulatory findings</div>
+              <div className="notice">
+                {batch.source === 'synthetic'
+                  ? 'This is a synthetic demonstration record, not an official regulatory finding.'
+                  : 'No independently verified regulatory finding is established by this record.'}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <h2>Evidence</h2>
+            <FileCheck2 size={15} color="#87918e" />
+          </div>
+          <div className="card-body">
+            {alerts.length === 0 ? (
+>>>>>>> 7e03283 (Add dynamic medicine passport batch lookup)
               <div className="notice">
                 No linked alert records were found. Absence of an alert does not establish safety.
               </div>
@@ -337,7 +489,11 @@ function MedicinePassport() {
               alerts.map((alert: any) => (
                 <div className="alert-row" key={alert.id}>
                   <strong style={{ fontSize: 12 }}>
+<<<<<<< HEAD
                     {alert.data_type === 'synthetic' ? 'Synthetic / Demo' : alert.data_type === 'source_metadata' ? 'Source index only' : 'Record requiring review'}
+=======
+                    {alert.data_type === 'synthetic' ? 'Synthetic record' : 'Record requiring review'}
+>>>>>>> 7e03283 (Add dynamic medicine passport batch lookup)
                   </strong>
                   <div style={{ fontSize: 12, color: '#7c8783', marginTop: 4 }}>
                     {alert.finding}
@@ -348,8 +504,14 @@ function MedicinePassport() {
                   {alert.source_url && (
                     <a href={alert.source_url} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#174f4a' }}>
                       View source
+<<<<<<< HEAD
                   </div>
                 ))
+=======
+                    </a>
+                  )}
+                </div>
+>>>>>>> 7e03283 (Add dynamic medicine passport batch lookup)
               ))
             )}
           </div>
@@ -358,6 +520,7 @@ function MedicinePassport() {
     </>
   )
 }
+
 
 function CorporateExplorer({query,setQuery,nodes,edges,selectedCompany,openCompany}: any) {
   const search = async () => {
