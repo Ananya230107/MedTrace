@@ -8,3 +8,5 @@ scikit-learn==1.9.1
 httpx==0.29.0
 python-multipart==0.0.34
 boto3==1.42.4
+pypdf==6.5.0
+PyJWT[crypto]==2.10.1
