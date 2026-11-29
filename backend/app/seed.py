@@ -1,3 +1,5 @@
+from typing import Any
+
 petitions: list[dict[str, Any]] = [
     {
         "id": "petition-d650842",
