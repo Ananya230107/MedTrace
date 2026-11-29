@@ -292,7 +292,7 @@ function Overview({stats, alerts, medicines, setPage, setScanOpen, openCompany}:
           <div className="card-header"><h2>Recent regulatory signals</h2><span className="status-pill">Mixed records</span></div>
           <div className="card-body">
             {alerts.slice(0,3).map((alert:any) => (
-              <div className="alert-row" key={alert.id}><strong style={{fontSize:12}}>{alert.medicine}</strong><div style={{fontSize:12,color:'#7c8783',marginTop:3}}>{alert.finding}</div><div style={{fontSize:10,color:'#a08b65',marginTop:5}}>{alert.data_type === 'synthetic' ? 'SIMULATED' : 'SOURCE INDEX'} · {alert.date}</div></div>
+              <div className="alert-row" key={alert.id}><strong style={{fontSize:12}}>{alert.medicine}</strong><div style={{fontSize:12,color:'#7c8783',marginTop:3}}>{alert.finding}</div><div style={{fontSize:10,color:'#a08b65',marginTop:5}}>{alert.data_type === 'synthetic' ? 'Synthetic / Demo' : alert.data_type === 'source_metadata' ? 'Official source directory' : 'Record requiring review'} · {alert.date}</div></div>
             ))}
           </div>
         </section>
@@ -329,8 +329,29 @@ function MedicinePassport() {
         <section className="card">
           <div className="card-header"><h2>Evidence</h2><FileCheck2 size={15} color="#87918e"/></div>
           <div className="card-body">
-            <div className="alert-row"><strong style={{fontSize:12}}>Synthetic record</strong><div style={{fontSize:12,color:'#7c8783',marginTop:4}}>Simulated observation · 18 Nov 2025</div></div>
-            <a href="https://example.org/demo-evidence" style={{fontSize:12,color:'#174f4a'}}>Demo evidence link</a>
+{alerts.length === 0 ? (
+              <div className="notice">
+                No linked alert records were found. Absence of an alert does not establish safety.
+              </div>
+            ) : (
+              alerts.map((alert: any) => (
+                <div className="alert-row" key={alert.id}>
+                  <strong style={{ fontSize: 12 }}>
+                    {alert.data_type === 'synthetic' ? 'Synthetic / Demo' : alert.data_type === 'source_metadata' ? 'Source index only' : 'Record requiring review'}
+                  </strong>
+                  <div style={{ fontSize: 12, color: '#7c8783', marginTop: 4 }}>
+                    {alert.finding}
+                  </div>
+                  <div style={{ fontSize: 10, color: '#a08b65', marginTop: 5 }}>
+                    {alert.data_type === 'synthetic' ? 'SIMULATED' : 'SOURCE RECORD'} · {alert.date}
+                  </div>
+                  {alert.source_url && (
+                    <a href={alert.source_url} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#174f4a' }}>
+                      View source
+                  </div>
+                ))
+              ))
+            )}
           </div>
         </section>
       </div>
