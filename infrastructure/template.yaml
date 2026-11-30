@@ -6,8 +6,92 @@ Parameters:
   ProjectName:
     Type: String
     Default: medtrace
+  FrontendCallbackUrl:
+    Type: String
+    Default: http://localhost:5173/auth/callback
+  FrontendLogoutUrl:
+    Type: String
+    Default: http://localhost:5173/
 
 Resources:
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  FrontendOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${ProjectName}-frontend'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: frontend-s3
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt FrontendOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: frontend-s3
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${FrontendBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
+
   RegulatoryDatasetBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -34,6 +118,83 @@ Resources:
         - AttributeName: sk
           KeyType: RANGE
 
+  MedTraceUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub '${ProjectName}-users'
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+
+  MedTraceUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub '${ProjectName}-web'
+      UserPoolId: !Ref MedTraceUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      CallbackURLs:
+        - !Ref FrontendCallbackUrl
+        - !Sub 'https://${FrontendDistribution.DomainName}/auth/callback'
+      LogoutURLs:
+        - !Ref FrontendLogoutUrl
+        - !Sub 'https://${FrontendDistribution.DomainName}/'
+      SupportedIdentityProviders:
+        - COGNITO
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  MedTraceUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub '${ProjectName}-${AWS::AccountId}-${AWS::Region}'
+      UserPoolId: !Ref MedTraceUserPool
+
+  CitizenRoleGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: citizen
+      UserPoolId: !Ref MedTraceUserPool
+
+  DoctorRoleGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: doctor
+      UserPoolId: !Ref MedTraceUserPool
+
+  PharmacistRoleGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: pharmacist
+      UserPoolId: !Ref MedTraceUserPool
+
+  InvestigatorRoleGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: investigator
+      UserPoolId: !Ref MedTraceUserPool
+
+  AdministratorRoleGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: administrator
+      UserPoolId: !Ref MedTraceUserPool
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -48,10 +209,14 @@ Resources:
           MEDTRACE_ENV: aws
           DYNAMODB_TABLE: !Ref ApplicationTable
           DATASET_BUCKET: !Ref RegulatoryDatasetBucket
+          COGNITO_ISSUER_URL: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${MedTraceUserPool}'
+          COGNITO_APP_CLIENT_ID: !Ref MedTraceUserPoolClient
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ApplicationTable
         - S3ReadPolicy:
+            BucketName: !Ref RegulatoryDatasetBucket
+        - S3WritePolicy:
             BucketName: !Ref RegulatoryDatasetBucket
       Events:
         ApiProxy:
@@ -72,3 +237,24 @@ Outputs:
   DatasetBucket:
     Description: Regulatory dataset bucket
     Value: !Ref RegulatoryDatasetBucket
+  CognitoUserPoolId:
+    Description: Cognito user pool for five MedTrace roles
+    Value: !Ref MedTraceUserPool
+  CognitoAppClientId:
+    Description: Public web client ID; contains no client secret
+    Value: !Ref MedTraceUserPoolClient
+  CognitoIssuerUrl:
+    Description: Cognito JWT issuer used by protected evidence endpoints
+    Value: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${MedTraceUserPool}'
+  CognitoHostedUiDomain:
+    Description: Cognito hosted login domain
+    Value: !Sub 'https://${MedTraceUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com'
+  FrontendUrl:
+    Description: MedTrace frontend served through CloudFront and a private S3 origin
+    Value: !Sub 'https://${FrontendDistribution.DomainName}'
+  FrontendBucket:
+    Description: Private S3 bucket for the built frontend assets
+    Value: !Ref FrontendBucket
+  FrontendDistributionId:
+    Description: CloudFront distribution ID for frontend cache invalidation
+    Value: !Ref FrontendDistribution

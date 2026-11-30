@@ -10,6 +10,12 @@
 - [x] Testing allocation evaluation
 - [x] Core API tests
 - [x] Frontend production build
+- [x] Local secure demonstration authentication
+- [x] Five local role portals
+- [x] Modular remaining FastAPI routers
+- [x] Evidence ingestion and investigation PDFs
+- [x] Local regulatory source monitoring
+- [x] Windows startup launcher
 - [ ] AWS browser authentication
 - [ ] Public AWS deployment
 
