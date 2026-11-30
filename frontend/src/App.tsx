@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { ReactFlow, Background, Controls, type Node, type Edge } from '@xyflow/react'
 import { BrowserQRCodeReader } from '@zxing/browser'
 import '@xyflow/react/dist/style.css'
@@ -23,6 +23,16 @@ function App() {
   const [selectedCompany, setSelectedCompany] = useState<any>(null)
   const [scanOpen, setScanOpen] = useState(false)
   const [query, setQuery] = useState('')
+  // Ref to keep track of the latest company request – prevents race conditions
+  const companyRequestId = useRef(0)
+  // Clears current company selection and invalidates any pending detail/graph request
+  const clearCompany = () => {
+    // Increment request id to cancel any in‑flight requests
+    companyRequestId.current++
+    setSelectedCompany(null)
+    setNodes([])
+    setEdges([])
+  }
 
   useEffect(() => {
     Promise.all([
@@ -39,14 +49,41 @@ function App() {
   }, [])
 
   const openCompany = async (companyId = 'company-gsk') => {
-    const [company, graph] = await Promise.all([
-      fetch(`${API}/api/companies/${companyId}`).then(r => r.json()),
-      fetch(`${API}/api/companies/${companyId}/graph`).then(r => r.json()),
-    ])
-    setSelectedCompany(company)
-    setNodes(graph.nodes)
-    setEdges(graph.edges)
-    setPage('Corporate explorer')
+    // Increment request id and capture current value
+    const currentId = ++companyRequestId.current
+    // Immediately clear previous state to avoid showing stale data
+    setSelectedCompany(null)
+    setNodes([])
+    setEdges([])
+    try {
+      const [companyResp, graphResp] = await Promise.all([
+        fetch(`${API}/api/companies/${companyId}`),
+        fetch(`${API}/api/companies/${companyId}/graph`),
+      ])
+      if (!companyResp.ok) throw new Error('Failed to load company details')
+      if (!graphResp.ok) throw new Error('Failed to load company graph')
+      const company = await companyResp.json()
+      const graph = await graphResp.json()
+      // Verify graph shape
+      if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+        throw new Error('Graph data is malformed')
+      }
+      // Only apply if this is the latest request
+      if (currentId === companyRequestId.current) {
+        setSelectedCompany(company)
+        setNodes(graph.nodes)
+        setEdges(graph.edges)
+        setPage('Corporate explorer')
+      }
+    } catch (err) {
+      // Show error on UI – we reuse the selectedCompany panel for messages
+      if (currentId === companyRequestId.current) {
+        setSelectedCompany({ name: 'Error', explanation: err instanceof Error ? err.message : String(err) })
+        setNodes([])
+        setEdges([])
+        setPage('Corporate explorer')
+      }
+    }
   }
 
   const navItems: {label: Page, icon: typeof LayoutDashboard}[] = [
@@ -89,7 +126,7 @@ function App() {
           {page === 'Overview' && <Overview stats={stats} alerts={alerts} medicines={medicines} setPage={setPage} setScanOpen={setScanOpen} openCompany={openCompany} selectMedicine={(item: any) => { setSelectedMedicine(item); setPage('Medicine passport') }} />}
           {page === 'Scan medicine' && <MedicinePassport/>}
           {page === 'Medicine passport' && <MedicinePassport medicine={selectedMedicine}/>}
-          {page === 'Corporate explorer' && <CorporateExplorer query={query} setQuery={setQuery} nodes={nodes} edges={edges} selectedCompany={selectedCompany} companies={companies} openCompany={openCompany}/>}
+          {page === 'Corporate explorer' && <CorporateExplorer query={query} setQuery={setQuery} nodes={nodes} edges={edges} selectedCompany={selectedCompany} companies={companies} openCompany={openCompany} clearCompany={clearCompany}/>}
           {page === 'Community' && <Community/>}
           {page === 'Cabinet' && <Cabinet/>}
           {page === 'Pharmacies' && <Pharmacies/>}
@@ -354,26 +391,69 @@ function MedicinePassport({ medicine }: any) {
 }
 
 
-function CorporateExplorer({query,setQuery,nodes,edges,selectedCompany,openCompany}: any) {
+function CorporateExplorer({query,setQuery,nodes,edges,selectedCompany,openCompany,clearCompany}: any) {
+  const [searchMessage, setSearchMessage] = useState('')
+  const [searchLoading, setSearchLoading] = useState(false)
+  const searchRequestId = useRef(0)
+
   const search = async () => {
-    const result = await fetch(`${API}/api/companies/search?q=${encodeURIComponent(query)}`).then(r => r.json())
-    const id = result.exact?.[0] || result.fuzzy?.[0]?.id
-    if (id) openCompany(id)
+    const trimmed = query.trim()
+    if (!trimmed) {
+      setSearchMessage('Please enter a company name or CIN.')
+      return
+    }
+    // Invalidate any previous search and clear UI
+    const currentId = ++searchRequestId.current
+    clearCompany()
+    setSearchMessage('Searching...')
+    setSearchLoading(true)
+    try {
+      const result = await fetch(`${API}/api/companies/search?q=${encodeURIComponent(trimmed)}`).then(r => {
+        if (!r.ok) throw new Error('Search request failed')
+        return r.json()
+      })
+      const exact = result.exact?.[0]
+      const fuzzy = result.fuzzy?.[0]
+      const id = (exact && exact.id) ? exact.id : (fuzzy && fuzzy.id) ? fuzzy.id : result.exact?.[0] || result.fuzzy?.[0]?.id
+      if (id) {
+        if (currentId !== searchRequestId.current) return
+        setSearchMessage('')
+        await openCompany(id)
+      } else {
+        if (currentId !== searchRequestId.current) return
+        setSearchMessage('No company matched your search. Try the full company name.')
+        // UI already cleared by clearCompany()
+      }
+    } catch (err) {
+      if (currentId !== searchRequestId.current) return
+      setSearchMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (currentId === searchRequestId.current) {
+        setSearchLoading(false)
+      }
+    }
   }
+
   return (
     <>
       <div className="page-heading"><div><h1>Corporate explorer</h1><p>Investigate relationships and preserving evidence across lineage.</p></div><span className="status-pill">Synthetic associations</span></div>
       <section className="card">
-        <div className="card-header"><div className="search-row" style={{width:'58%'}}><input className="search-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Company name or CIN"/><button className="primary-button" onClick={search}>Search</button></div><span style={{fontSize:11,color:'#87918e'}}>Weighted graph</span></div>
+        <div className="card-header"><div className="search-row" style={{width:'58%'}}>
+          <input className="search-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Company name or CIN"/>
+          <button className="primary-button" onClick={search} disabled={searchLoading}>Search</button>
+        </div><span style={{fontSize:11,color:'#87918e'}}>Weighted graph</span></div>
+        {searchMessage && <div style={{fontSize:11, color: searchLoading ? '#87918e' : '#c00', marginTop:4}}>{searchMessage}</div>}
         <div className="graph-layout">
           <div className="graph-canvas">
             <ReactFlow nodes={nodes} edges={edges} fitView proOptions={{hideAttribution:true}}>
-              <Background/><Controls/>
+              <Background/>
+              <Controls/>
             </ReactFlow>
           </div>
           <aside className="evidence-panel">
             <h3>{selectedCompany?.name || 'Selected entity'}</h3>
-            <div className="label">CIN</div><div className="value" style={{fontSize:12,marginBottom:12}}>{selectedCompany?.cin || 'Not available'}</div>
+            <div className="label">CIN</div>
+            <div className="value" style={{fontSize:12,marginBottom:12}}>{selectedCompany?.cin || 'Not available'}</div>
             <div className="notice">{selectedCompany?.explanation || 'Corporate associations are investigative leads, not proof of wrongdoing.'}</div>
             <div className="node-key">
               <div className="node-key-row"><span className="dot"/><span>Company</span></div>
@@ -390,7 +470,6 @@ function CorporateExplorer({query,setQuery,nodes,edges,selectedCompany,openCompa
     </>
   )
 }
-
 function Community() {
   const [priorities,setPriorities] = useState<any[]>([])
   const [petitions,setPetitions] = useState<any[]>([])
